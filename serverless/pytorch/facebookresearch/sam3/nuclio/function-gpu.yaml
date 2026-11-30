@@ -1,0 +1,77 @@
+# Copyright (C) CVAT.ai Corporation
+#
+# SPDX-License-Identifier: MIT
+
+# The SAM 3 weights are gated. Request access at https://huggingface.co/facebook/sam3,
+# then deploy the function with a Hugging Face token that has access to the repository:
+#
+#   nuctl deploy --project-name cvat --platform local \
+#     --path serverless/pytorch/facebookresearch/sam3/nuclio \
+#     --file serverless/pytorch/facebookresearch/sam3/nuclio/function-gpu.yaml \
+#     --env HF_TOKEN=<your token> \
+#     --platform-config '{"attributes": {"network": "cvat_cvat"}}'
+#
+# The token is stored in the function configuration. The weights are downloaded
+# when the function starts for the first time.
+
+metadata:
+  name: pth-facebookresearch-sam3
+  namespace: cvat
+  annotations:
+    name: Segment Anything 3
+    type: interactor
+    spec:
+    min_pos_points: 0
+    min_neg_points: 0
+    startswith_box_optional: true
+    supports_text_prompts: true
+    help_message: >-
+      With a text prompt, the interactor finds all objects matching the text, and a box
+      is used as an example of the objects. Positive points then keep only the objects
+      that contain them, negative points remove the objects that contain them.
+      Without a text prompt, the interactor segments the object indicated by the points and the box.
+
+spec:
+  description: Object segmentation with SAM 3 using text, point and box prompts
+  runtime: 'python:3.11'
+  handler: main:handler
+  eventTimeout: 30s
+  # the first start downloads the model weights
+  readinessTimeoutSeconds: 1800
+  env:
+    - name: PYTHONPATH
+      value: /opt/nuclio/sam3
+
+  build:
+    image: cvat.pth.facebookresearch.sam3:latest-gpu
+    baseImage: python:3.11-slim-bookworm
+
+    directives:
+      preCopy:
+      # set NVIDIA container runtime settings
+        - kind: ENV
+          value: NVIDIA_VISIBLE_DEVICES=all
+        - kind: ENV
+          value: NVIDIA_DRIVER_CAPABILITIES=compute,utility
+        - kind: WORKDIR
+          value: /opt/nuclio/sam3
+        - kind: RUN
+          value: pip install torch==2.8.0 torchvision==0.23.0 transformers==5.24.1 pillow numpy --no-cache-dir
+
+  triggers:
+    myHttpTrigger:
+      numWorkers: 1
+      kind: 'http'
+      workerAvailabilityTimeoutMilliseconds: 10000
+      attributes:
+        maxRequestBodySize: 33554432 # 32MB
+  resources:
+    limits:
+      nvidia.com/gpu: 1
+
+  platform:
+    attributes:
+      restartPolicy:
+        name: always
+        maximumRetryCount: 3
+      mountMode: volume
