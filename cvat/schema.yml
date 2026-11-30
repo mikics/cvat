@@ -9393,6 +9393,12 @@ components:
           description: Region of interest as [xtl, ytl, xbr, ybr]
           maxItems: 4
           minItems: 4
+        text_prompts:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          description: Free-text prompts for functions that support them
       required:
       - function
       - task
