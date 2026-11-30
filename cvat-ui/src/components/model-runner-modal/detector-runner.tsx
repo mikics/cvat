@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Select from 'antd/lib/select';
 import Text from 'antd/lib/typography/Text';
+import Input from 'antd/lib/input';
 import InputNumber from 'antd/lib/input-number';
 import Button from 'antd/lib/button';
 import Switch from 'antd/lib/switch';
@@ -52,6 +53,7 @@ export interface AnnotateTaskRequestBody {
     conv_mask_to_poly: boolean;
     threshold?: number;
     roi?: [number, number, number, number];
+    text_prompts?: string[];
 }
 
 function convertMappingToServer(mapping: FullMapping): ServerMapping {
@@ -89,11 +91,14 @@ function DetectorRunner(props: Props): JSX.Element {
     const [modelLabels, setModelLabels] = useState<LabelInterface[]>([]);
     const [taskLabels, setTaskLabels] = useState<LabelInterface[]>([]);
     const [regionOfInterest, setRegionOfInterest] = useState<RegionOfInterest>(null);
+    const [textPrompt, setTextPrompt] = useState<string>('');
 
     const model = models.find((_model): boolean => _model.id === modelID);
     const isDetector = model?.kind === ModelKind.DETECTOR;
     const isReId = model?.kind === ModelKind.REID;
     const showROI = isDetector && dimension === DimensionType.DIMENSION_2D;
+    const showTextPrompt = isDetector && model.supportsTextPrompts;
+    const trimmedTextPrompt = textPrompt.trim();
     const convertMasks2PolygonVisible = isDetector &&
         [LabelType.ANY, LabelType.MASK].includes(model.returnType);
 
@@ -185,6 +190,22 @@ function DetectorRunner(props: Props): JSX.Element {
                         onUpdateMapping={(_mapping: FullMapping) => setMapping(_mapping)}
                         modelLabels={modelLabels}
                         taskLabels={taskLabels}
+                    />
+                </div>
+            )}
+            {showTextPrompt && (
+                <div className='cvat-detector-runner-text-prompt-wrapper'>
+                    <div>
+                        <Text>Text prompt</Text>
+                        <CVATTooltip title={`Optional. Sent to the model as is. ${model.description}`}>
+                            <QuestionCircleOutlined className='cvat-info-circle-icon' />
+                        </CVATTooltip>
+                    </div>
+                    <Input.TextArea
+                        autoSize={{ minRows: 1, maxRows: 6 }}
+                        placeholder='Describe what to find'
+                        value={textPrompt}
+                        onChange={(event) => setTextPrompt(event.target.value)}
                     />
                 </div>
             )}
@@ -299,6 +320,9 @@ function DetectorRunner(props: Props): JSX.Element {
                                     conv_mask_to_poly: convertMasksToPolygons,
                                     ...(detectorThreshold !== null ? { threshold: detectorThreshold } : {}),
                                     ...(regionOfInterest ? { roi: regionOfInterest } : {}),
+                                    ...(showTextPrompt && trimmedTextPrompt ? {
+                                        text_prompts: [trimmedTextPrompt],
+                                    } : {}),
                                 };
 
                                 runInference(model, body);

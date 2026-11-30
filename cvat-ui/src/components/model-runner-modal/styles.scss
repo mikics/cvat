@@ -124,7 +124,9 @@
 }
 
 
-.cvat-detector-runner-threshold-wrapper, .cvat-automatic-annotation-region-of-interest-container {
+.cvat-detector-runner-threshold-wrapper,
+.cvat-detector-runner-text-prompt-wrapper,
+.cvat-automatic-annotation-region-of-interest-container {
     > div:nth-child(1) {
         @extend .cvat-detector-runner-mapping-header;
     }

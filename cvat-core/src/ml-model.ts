@@ -66,6 +66,10 @@ export default class MLModel {
         return result;
     }
 
+    public get supportsTextPrompts(): boolean {
+        return this.serialized.supports_text_prompts ?? false;
+    }
+
     public get tip(): MLModelTip {
         return {
             message: this.serialized.help_message,
