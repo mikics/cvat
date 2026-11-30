@@ -254,6 +254,22 @@ class LambdaFunction:
         self.help_message = meta_anno.get("help_message", "")
         self.gateway = gateway
 
+        supports_text_prompts = meta_anno.get("supports_text_prompts", "false").lower()
+        if supports_text_prompts not in {"true", "false"}:
+            raise InvalidFunctionMetadataError(
+                f"{self.id!r} lambda function has invalid supports_text_prompts value: "
+                f"{supports_text_prompts!r}, expected 'true' or 'false'"
+            )
+        self.supports_text_prompts = supports_text_prompts == "true"
+        if self.supports_text_prompts and self.kind not in {
+            FunctionKind.DETECTOR,
+            FunctionKind.INTERACTOR,
+        }:
+            raise InvalidFunctionMetadataError(
+                f"{self.id!r} lambda function declares text prompt support, "
+                f"which is not available for {self.kind} functions"
+            )
+
         if "supported_shape_types" in meta_anno:
             self.supported_shape_types = [
                 stripped
@@ -280,6 +296,9 @@ class LambdaFunction:
             "version": self.version,
         }
 
+        if self.kind in {FunctionKind.DETECTOR, FunctionKind.INTERACTOR}:
+            response["supports_text_prompts"] = self.supports_text_prompts
+
         if self.kind is FunctionKind.INTERACTOR:
             response.update(
                 {
@@ -299,6 +318,13 @@ class LambdaFunction:
             )
 
         return response
+
+    def validate_text_prompts(self, text_prompts: list[str] | None) -> None:
+        if text_prompts and not self.supports_text_prompts:
+            raise ValidationError(
+                f"`{self.id}` lambda function does not support text prompts",
+                code=status.HTTP_400_BAD_REQUEST,
+            )
 
     def invoke(
         self,
@@ -483,6 +509,11 @@ class LambdaFunction:
                 code=status.HTTP_400_BAD_REQUEST,
             )
 
+        text_prompts = data.get("text_prompts")
+        self.validate_text_prompts(text_prompts)
+        if text_prompts:
+            payload["text_prompts"] = text_prompts
+
         if self.kind in {FunctionKind.DETECTOR, FunctionKind.INTERACTOR}:
             frame = mandatory_arg("frame")
             if requested_roi is not None:
@@ -515,9 +546,6 @@ class LambdaFunction:
                     ),
                 }
             )
-            text_prompts = data.get("text_prompts", None)
-            if text_prompts:
-                payload["text_prompts"] = text_prompts
         elif self.kind == FunctionKind.REID:
             payload.update(
                 {
@@ -757,6 +785,7 @@ class LambdaQueue:
         *,
         job: int | None = None,
         roi: list | None = None,
+        text_prompts: list[str] | None = None,
     ) -> LambdaJob:
         queue = self._get_queue()
         rq_id = RequestId(
@@ -805,6 +834,7 @@ class LambdaQueue:
                         "mapping": mapping,
                         "max_distance": max_distance,
                         "roi": roi,
+                        "text_prompts": text_prompts,
                     },
                     depends_on=define_dependent_job(queue, user_id),
                     result_ttl=self.RESULT_TTL.total_seconds(),
@@ -1069,6 +1099,7 @@ class LambdaJob:
         *,
         db_job: Job | None = None,
         roi: list | None = None,
+        text_prompts: list[str] | None = None,
     ) -> int:
         collector = DetectionResultCollector(db_task, db_job)
         invocation_count = 0
@@ -1090,6 +1121,7 @@ class LambdaJob:
                     "threshold": threshold,
                     "conv_mask_to_poly": conv_mask_to_poly,
                     "roi": roi,
+                    "text_prompts": text_prompts,
                 },
                 converter=converter,
             )
@@ -1273,6 +1305,7 @@ class LambdaJob:
                 kwargs.get("conv_mask_to_poly"),
                 db_job=db_job,
                 roi=kwargs.get("roi"),
+                text_prompts=kwargs.get("text_prompts"),
             )
         elif function.kind == FunctionKind.REID:
             count = cls._call_reid(
@@ -1514,6 +1547,7 @@ class RequestViewSet(viewsets.ViewSet):
             mapping = request_data.get("mapping")
             max_distance = request_data.get("max_distance")
             roi = request_data.get("roi")
+            text_prompts = request_data.get("text_prompts")
         except KeyError as err:
             raise ValidationError(
                 "`{}` lambda function was run ".format(request_data.get("function", "undefined"))
@@ -1546,6 +1580,7 @@ class RequestViewSet(viewsets.ViewSet):
             )
         if roi is not None and lambda_func.kind == FunctionKind.DETECTOR:
             ROIHelper.validate_task_roi(task, roi)
+        lambda_func.validate_text_prompts(text_prompts)
 
         rq_job = queue.enqueue(
             lambda_func,
@@ -1558,6 +1593,7 @@ class RequestViewSet(viewsets.ViewSet):
             request,
             job=job,
             roi=roi,
+            text_prompts=text_prompts,
         )
 
         handle_function_call(function, job or task, category="batch")

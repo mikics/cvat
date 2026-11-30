@@ -37,17 +37,26 @@ id_function_reid_with_no_response_data = (
     "test-openvino-omz-intel-person-reidentification-retail-1234"
 )
 id_function_interactor = "test-openvino-dextr"
+id_function_detector_with_text_prompts = "test-detector-with-text-prompts"
+id_function_interactor_with_text_prompts = "test-interactor-with-text-prompts"
 id_function_tracker = "test-pth-foolwood-siammask"
 id_function_tracker_with_supported_shape_types = "test-tracker-with-supported-shape-types"
 id_function_non_type = "test-model-has-non-type"
 id_function_wrong_type = "test-model-has-wrong-type"
 id_function_unknown_type = "test-model-has-unknown-type"
 id_function_non_unique_labels = "test-model-has-non-unique-labels"
+id_function_invalid_text_prompt_support = "test-model-has-invalid-text-prompt-support"
+id_function_tracker_with_text_prompt_support = "test-tracker-has-text-prompt-support"
 id_function_state_building = "test-model-has-state-building"
 id_function_state_error = "test-model-has-state-error"
 
 expected_keys_in_response_all_functions = ["id", "kind", "labels_v2", "description", "name"]
-expected_keys_in_response_function_interactor = ["min_pos_points", "startswith_box"]
+expected_keys_in_response_function_interactor = [
+    "min_pos_points",
+    "startswith_box",
+    "supports_text_prompts",
+]
+expected_keys_in_response_function_detector = ["supports_text_prompts"]
 expected_keys_in_response_function_tracker = ["supported_shape_types"]
 expected_keys_in_response_requests = [
     "id",
@@ -230,6 +239,9 @@ class _LambdaTestCaseBase(ApiTestBase):
         if kind == "interactor":
             for key in expected_keys_in_response_function_interactor:
                 self.assertIn(key, data)
+        elif kind == "detector":
+            for key in expected_keys_in_response_function_detector:
+                self.assertIn(key, data)
         elif kind == "tracker":
             for key in expected_keys_in_response_function_tracker:
                 self.assertIn(key, data)
@@ -368,6 +380,8 @@ class LambdaTestCases(_LambdaTestCaseBase):
             id_function_wrong_type,
             id_function_unknown_type,
             id_function_non_unique_labels,
+            id_function_invalid_text_prompt_support,
+            id_function_tracker_with_text_prompt_support,
         ]:
             with mock.patch(
                 "cvat.apps.lambda_manager.views.LambdaGateway._http",
@@ -900,6 +914,142 @@ class LambdaTestCases(_LambdaTestCaseBase):
                                 "car": {"name": "car"},
                             },
                             "roi": roi,
+                        },
+                    )
+                    self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+            mock_invoke.assert_not_called()
+
+    def test_can_get_text_prompt_support_of_functions(self):
+        expected_support = {
+            id_function_detector: False,
+            id_function_detector_with_text_prompts: True,
+            id_function_interactor: False,
+            id_function_interactor_with_text_prompts: True,
+        }
+
+        for id_func, expected in expected_support.items():
+            with self.subTest(function=id_func):
+                response = self._get_request(f"{LAMBDA_FUNCTIONS_PATH}/{id_func}", self.admin)
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data["supports_text_prompts"], expected)
+
+    def test_can_call_detector_with_text_prompts(self):
+        text_prompts = ["car: red car"]
+
+        def invoke_detector(func, payload):
+            self.assertEqual(func.id, id_function_detector_with_text_prompts)
+            self.assertEqual(payload["text_prompts"], text_prompts)
+            return [{"label": "car", "points": [1, 2, 5, 6], "type": "rectangle"}]
+
+        data = {
+            "task": self.main_task["id"],
+            "frame": 0,
+            "mapping": {"car": {"name": "car"}},
+            "text_prompts": text_prompts,
+        }
+
+        with mock.patch(
+            "cvat.apps.lambda_manager.views.LambdaGateway.invoke", side_effect=invoke_detector
+        ) as mock_invoke:
+            response = self._post_request(
+                f"{LAMBDA_FUNCTIONS_PATH}/{id_function_detector_with_text_prompts}",
+                self.admin,
+                data=data,
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(mock_invoke.call_count, 1)
+        self.assertEqual(response.json()["shapes"][0]["points"], [1.0, 2.0, 5.0, 6.0])
+
+    def test_can_run_detector_with_text_prompts_on_task(self):
+        text_prompts = ["car: red car"]
+
+        def invoke_detector(func, payload):
+            self.assertEqual(func.id, id_function_detector_with_text_prompts)
+            self.assertEqual(payload["text_prompts"], text_prompts)
+            return [{"label": "car", "points": [1, 2, 5, 6], "type": "rectangle"}]
+
+        data = {
+            "function": id_function_detector_with_text_prompts,
+            "task": self.main_task["id"],
+            "mapping": {"car": {"name": "car"}},
+            "text_prompts": text_prompts,
+        }
+
+        with mock.patch(
+            "cvat.apps.lambda_manager.views.LambdaGateway.invoke", side_effect=invoke_detector
+        ) as mock_invoke:
+            response = self._post_request(LAMBDA_REQUESTS_PATH, self.admin, data=data)
+            self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+            request_id = response.data["id"]
+
+            request_status = self._wait_lambda_request(request_id)
+
+        self.assertEqual(request_status, "finished")
+        self.assertEqual(mock_invoke.call_count, 3)
+        self._delete_lambda_request(request_id)
+
+    def test_can_call_interactor_with_text_prompts(self):
+        text_prompts = ["dog"]
+
+        def invoke_interactor(func, payload):
+            self.assertEqual(func.id, id_function_interactor_with_text_prompts)
+            self.assertEqual(payload["text_prompts"], text_prompts)
+            return {"shapes": []}
+
+        data = {
+            "task": self.main_task["id"],
+            "frame": 0,
+            "pos_points": [],
+            "neg_points": [],
+            "text_prompts": text_prompts,
+        }
+
+        with mock.patch(
+            "cvat.apps.lambda_manager.views.LambdaGateway.invoke", side_effect=invoke_interactor
+        ) as mock_invoke:
+            response = self._post_request(
+                f"{LAMBDA_FUNCTIONS_PATH}/{id_function_interactor_with_text_prompts}",
+                self.admin,
+                data=data,
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(mock_invoke.call_count, 1)
+
+    def test_cannot_send_text_prompts_to_function_without_text_prompt_support(self):
+        text_prompts = ["car"]
+
+        with mock.patch("cvat.apps.lambda_manager.views.LambdaGateway.invoke") as mock_invoke:
+            with self.subTest(path="request"):
+                response = self._post_request(
+                    LAMBDA_REQUESTS_PATH,
+                    self.admin,
+                    data={
+                        "function": id_function_detector,
+                        "task": self.main_task["id"],
+                        "mapping": {"car": {"name": "car"}},
+                        "text_prompts": text_prompts,
+                    },
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+            call_data = {
+                id_function_detector: {"mapping": {"car": {"name": "car"}}},
+                id_function_interactor: {"pos_points": [[1, 1]], "neg_points": []},
+            }
+            for id_func, function_data in call_data.items():
+                with self.subTest(path="call", function=id_func):
+                    response = self._post_request(
+                        f"{LAMBDA_FUNCTIONS_PATH}/{id_func}",
+                        self.admin,
+                        data={
+                            "task": self.main_task["id"],
+                            "frame": 0,
+                            "text_prompts": text_prompts,
+                            **function_data,
                         },
                     )
                     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

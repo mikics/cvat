@@ -55,6 +55,11 @@ class FunctionCallRequestSerializer(serializers.Serializer):
         required=False,
         help_text="Region of interest as [xtl, ytl, xbr, ybr]",
     )
+    text_prompts = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        help_text="Free-text prompts for functions that support them",
+    )
 
 
 class FunctionCallParamsSerializer(serializers.Serializer):

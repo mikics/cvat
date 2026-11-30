@@ -134,6 +134,42 @@
       "status": {
         "state": "error"
       }
+    },
+    "test-detector-with-text-prompts": {
+      "metadata": {
+        "name": "test-detector-with-text-prompts",
+        "annotations": {
+          "name": "Text-prompted detector",
+          "spec": "[\n  { \"id\": 0, \"name\": \"person\" },                              \n  { \"id\": 1, \"name\": \"bicycle\" },                              \n  { \"id\": 2, \"name\": \"car\" }                              \n]\n",
+          "type": "detector",
+          "supports_text_prompts": "true"
+        }
+      },
+      "spec": {
+        "description": "Detector that accepts text prompts"
+      },
+      "status": {
+        "state": "ready",
+        "httpPort": 49163
+      }
+    },
+    "test-interactor-with-text-prompts": {
+      "metadata": {
+        "name": "test-interactor-with-text-prompts",
+        "annotations": {
+          "name": "Text-prompted interactor",
+          "spec": "",
+          "type": "interactor",
+          "supports_text_prompts": "true"
+        }
+      },
+      "spec": {
+        "description": "Interactor that accepts text prompts"
+      },
+      "status": {
+        "state": "ready",
+        "httpPort": 49164
+      }
     }
   },
   "negative": {
@@ -202,6 +238,42 @@
       "status": {
         "state": "ready",
         "httpPort": 49159
+      }
+    },
+    "test-model-has-invalid-text-prompt-support": {
+      "metadata": {
+        "name": "test-model-has-invalid-text-prompt-support",
+        "annotations": {
+          "name": "Invalid text prompt support",
+          "spec": "[\n  { \"id\": 0, \"name\": \"person\" },                              \n  { \"id\": 1, \"name\": \"bicycle\" },                              \n  { \"id\": 2, \"name\": \"car\" }                              \n]\n",
+          "type": "detector",
+          "supports_text_prompts": "yes"
+        }
+      },
+      "spec": {
+        "description": "Test invalid supports_text_prompts value"
+      },
+      "status": {
+        "state": "ready",
+        "httpPort": 49165
+      }
+    },
+    "test-tracker-has-text-prompt-support": {
+      "metadata": {
+        "name": "test-tracker-has-text-prompt-support",
+        "annotations": {
+          "name": "Tracker with text prompts",
+          "spec": "",
+          "type": "tracker",
+          "supports_text_prompts": "true"
+        }
+      },
+      "spec": {
+        "description": "Test text prompt support declared for a tracker"
+      },
+      "status": {
+        "state": "ready",
+        "httpPort": 49166
       }
     }
   }
