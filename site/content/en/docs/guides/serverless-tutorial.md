@@ -709,6 +709,28 @@ absent. Theoretically it is possible to run different functions on different
 GPUs, but it requires to change source code on corresponding serverless
 functions to choose a free GPU._
 
+### Accept text prompts
+
+Interactors and detectors can accept free-text prompts in addition to their usual inputs.
+To enable this, add the `supports_text_prompts` annotation to the function metadata:
+
+```yaml
+metadata:
+  annotations:
+    type: detector
+    supports_text_prompts: true
+```
+
+For such functions, CVAT shows a text field in the AI tools and in the automatic
+annotation dialog. If the user enters a prompt, the request body sent to the function
+contains a `text_prompts` field with a list of strings. The field is absent when the user
+leaves the prompt empty. How the prompt is interpreted is up to the function.
+
+Detectors still declare their labels in `spec`, and the results go through the usual
+label mapping. For examples, see the SAM 3 interactor in
+`serverless/pytorch/facebookresearch/sam3/nuclio` and the LocateAnything detector in
+`serverless/pytorch/nvidia/locateanything/nuclio`.
+
 ### Debugging a serverless function
 
 Let's say you have a problem with your serverless function and want to debug it.
